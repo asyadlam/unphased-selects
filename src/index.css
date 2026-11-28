@@ -158,3 +158,4 @@ label.dropzone { cursor: pointer; }
 @media (min-width: 900px) { .thumbs { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); } }
 .thumb { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 8px; background: var(--surface); display: block; }
 .note { margin-top: 12px; }
+.dropzone.dragging { border-color: var(--text); background: var(--surface); }

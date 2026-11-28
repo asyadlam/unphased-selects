@@ -4,8 +4,9 @@ import PhotoPlaceholder from '../components/PhotoPlaceholder';
 import { listBatches, type Batch } from '../lib/batches';
 
 function BatchSection({ batch }: { batch: Batch }) {
-  const urls = useMemo(() => batch.photos.map((p) => URL.createObjectURL(p.blob)), [batch]);
-  useEffect(() => () => urls.forEach((u) => URL.revokeObjectURL(u)), [urls]);
+  // Previews only. Originals stay in their own store until a photo is opened large.
+  const urls = useMemo(() => batch.photos.map((p) => (p.preview ? URL.createObjectURL(p.preview) : '')), [batch]);
+  useEffect(() => () => urls.forEach((u) => u && URL.revokeObjectURL(u)), [urls]);
   const count = batch.photos.length;
   const date = new Date(batch.createdAt).toLocaleDateString(undefined, { dateStyle: 'medium' });
 
@@ -16,9 +17,13 @@ function BatchSection({ batch }: { batch: Batch }) {
         <p className="muted small">{date} · {count} {count === 1 ? 'photo' : 'photos'}</p>
       </header>
       <div className="thumbs">
-        {urls.map((src, i) => (
-          <img key={batch.photos[i].id} src={src} alt={batch.photos[i].name} className="thumb" loading="lazy" />
-        ))}
+        {urls.map((src, i) =>
+          src ? (
+            <img key={batch.photos[i].id} src={src} alt={batch.photos[i].name} className="thumb" loading="lazy" decoding="async" />
+          ) : (
+            <div key={batch.photos[i].id} className="thumb" aria-label={`${batch.photos[i].name} (no preview)`} />
+          ),
+        )}
       </div>
     </article>
   );
