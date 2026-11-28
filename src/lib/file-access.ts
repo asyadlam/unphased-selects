@@ -1,19 +1,15 @@
-// Chrome/Edge on a computer can give the app a link to a photo on disk instead of a copy
-// (the File System Access API). Other browsers, like Safari, fall back to copying.
+// Chrome/Edge's file and folder pickers (the File System Access API). Other browsers,
+// like Safari, use a normal file input instead. Either way the app gets File objects,
+// which are kept in memory only (see originals.ts).
 
 type PickerWindow = Window & {
   showOpenFilePicker?: (options?: object) => Promise<FileSystemFileHandle[]>;
   showDirectoryPicker?: (options?: object) => Promise<FileSystemDirectoryHandle>;
 };
 
-type PermissionHandle = FileSystemFileHandle & {
-  queryPermission?: (d: { mode: 'read' }) => Promise<PermissionState>;
-  requestPermission?: (d: { mode: 'read' }) => Promise<PermissionState>;
-};
-
 const w = window as PickerWindow;
 
-/** True when originals can stay where they are on disk. */
+/** True when the browser has the Choose photos / Choose folder pickers. */
 export const canLinkFiles = typeof w.showOpenFilePicker === 'function' && typeof w.showDirectoryPicker === 'function';
 
 const PHOTO_EXT = /\.(jpe?g|png)$/i;
@@ -46,8 +42,8 @@ async function photosInFolder(dir: FileSystemDirectoryHandle): Promise<FileSyste
 type DropItem = DataTransferItem & { getAsFileSystemHandle?: () => Promise<FileSystemHandle | null> };
 
 /**
- * Links to dropped photos and folders, when the browser supports it (Chrome/Edge).
- * Returns null otherwise, so the caller can fall back to copying dataTransfer.files.
+ * Dropped photos and folders, when the browser can read dropped folders (Chrome/Edge).
+ * Returns null otherwise, so the caller can use dataTransfer.files instead.
  * Must be called inside the drop event: the browser forgets dropped items right after.
  */
 export function handlesFromDrop(
@@ -71,16 +67,6 @@ export function handlesFromDrop(
     }
     return { folderName, handles };
   })();
-}
-
-/** Reads a linked file, asking Chrome for permission again if needed (e.g. after a restart). */
-export async function readLinkedFile(handle: FileSystemFileHandle): Promise<File> {
-  const h = handle as PermissionHandle;
-  if (h.queryPermission && (await h.queryPermission({ mode: 'read' })) !== 'granted') {
-    const answer = h.requestPermission ? await h.requestPermission({ mode: 'read' }) : 'denied';
-    if (answer !== 'granted') throw new Error(`No permission to read ${handle.name}`);
-  }
-  return handle.getFile();
 }
 
 /** The person closed the picker without choosing anything. */

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ACCEPTED_TYPES, listBatches, newId, saveBatch, storageSummary } from '../lib/batches';
+import { ACCEPTED_TYPES, isStorageFull, newId, saveBatch } from '../lib/batches';
+import { rememberOriginal } from '../lib/originals';
 import { makePreview } from '../lib/preview';
 import { canLinkFiles, handlesFromDrop, isPickerCancel, pickPhotoFiles, pickPhotoFolder } from '../lib/file-access';
 
@@ -8,8 +9,8 @@ function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-// handle is set when the original stays on disk (Chrome/Edge); otherwise file is copied on save.
-type Item = { id: string; file: File; handle?: FileSystemFileHandle; preview: Blob; url: string };
+// file is the original, kept in memory for this session only; preview is what gets saved.
+type Item = { id: string; file: File; preview: Blob; url: string };
 type Source = { file?: File; handle?: FileSystemFileHandle };
 
 export default function Upload() {
@@ -68,7 +69,7 @@ export default function Upload() {
         if (run !== runRef.current) return;
         const url = URL.createObjectURL(preview);
         urlsRef.current.push(url);
-        setItems((prev) => [...prev, { id: newId(), file, handle, preview, url }]);
+        setItems((prev) => [...prev, { id: newId(), file, preview, url }]);
       } catch {
         if (run !== runRef.current) return;
         setFailed((n) => n + 1);
@@ -88,7 +89,7 @@ export default function Upload() {
     e.preventDefault();
     setDragging(false);
     const files = Array.from(e.dataTransfer.files); // read now; the browser clears it after the event
-    const linked = handlesFromDrop(e.dataTransfer); // link in place when the browser allows it
+    const linked = handlesFromDrop(e.dataTransfer); // also reads dropped folders, where the browser allows it
     if (!linked) {
       addPhotos(files.map((file) => ({ file }))); // otherwise copy, like the file picker fallback
       return;
@@ -144,34 +145,24 @@ export default function Upload() {
     setSaving('Saving…');
     setError('');
     try {
-      await saveBatch(
-        {
-          id: newId(),
-          name: name.trim() || `Batch ${date}`,
-          createdAt: new Date(`${date}T12:00:00`).toISOString(),
-          photos: items.map((it) => ({ id: it.id, name: it.file.name, type: it.file.type, preview: it.preview })),
-        },
-        items.map((it) =>
-          it.handle
-            ? { id: it.id, name: it.file.name, type: it.file.type, handle: it.handle }
-            : { id: it.id, name: it.file.name, type: it.file.type, blob: it.file },
-        ),
-        (done, total) => setSaving(`Saving… ${done} of ${total}`),
-      );
+      // Only names and previews are saved. Originals stay in memory for this session.
+      await saveBatch({
+        id: newId(),
+        name: name.trim() || `Batch ${date}`,
+        createdAt: new Date(`${date}T12:00:00`).toISOString(),
+        count: items.length,
+        photos: items.map((it) => ({ id: it.id, name: it.file.name, type: it.file.type, preview: it.preview })),
+      });
+      items.forEach((it) => rememberOriginal(it.id, it.file));
       navigate('/batches');
     } catch (e) {
+      // The photos stay on screen, so nothing is lost and Save can be pressed again.
       console.error('Saving batch failed', e);
-      if (e instanceof Error && e.name === 'QuotaExceededError') {
-        await listBatches().catch(() => {}); // also clears leftovers from earlier failed saves
-        const used = await storageSummary().catch(() => null);
-        setError(
-          `Not enough browser storage for this batch${used ? ` (this site is using ${used})` : ''}. ` +
-            'Try fewer photos at a time.',
-        );
-      } else {
-        const reason = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
-        setError(`Could not save this batch. (${reason})`);
-      }
+      setError(
+        isStorageFull(e)
+          ? "Your computer is out of storage space, so this batch couldn't be saved yet. Your photos are still here. Free up some space, then press Save batch again."
+          : `Something went wrong and this batch wasn't saved. Your photos are still here, so you can press Save batch again. (${e instanceof Error ? e.message : e})`,
+      );
       setSaving(null);
     }
   }
@@ -200,7 +191,7 @@ export default function Upload() {
         canLinkFiles ? (
           <div className={`dropzone${dragging ? ' dragging' : ''}`} {...dropProps}>
             <p>Drag photos or a folder here</p>
-            <p className="muted small">JPEG or PNG. Your originals stay where they are on your computer.</p>
+            <p className="muted small">JPEG or PNG. Only small previews are saved; your original files aren't copied.</p>
             <div className="actions inline">
               <button className="button" type="button" onClick={onChoosePhotos}>Choose photos</button>
               <button className="button ghost" type="button" onClick={onChooseFolder}>Choose folder</button>
@@ -209,7 +200,7 @@ export default function Upload() {
         ) : (
           <label className={`dropzone${dragging ? ' dragging' : ''}`} aria-label="Choose photos" {...dropProps}>
             <p>Drag photos here</p>
-            <p className="muted small">JPEG or PNG. This browser copies photos in, so keep batches small. Use Chrome for big batches.</p>
+            <p className="muted small">JPEG or PNG. Only small previews are saved; your original files aren't copied.</p>
             <span className="button">Choose photos</span>
             <input
               type="file"
