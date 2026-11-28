@@ -1,6 +1,7 @@
 // Saved batches, in the browser's IndexedDB. Nothing is sent over the network.
 //
-// What is saved: the batch (name, date, photo count), and for each photo its file name,
+// What is saved: the batch (name, date, photo count, and in Chrome/Edge a link to its folder),
+// and for each photo its file name,
 // a small JPEG preview (max 600px) and its sorting result. Original files are never saved;
 // they are kept in memory for the current session only (see originals.ts).
 import { makePreview } from './preview';
@@ -21,6 +22,7 @@ export type Batch = {
   createdAt: string; // ISO date string
   count: number;
   photos: Photo[];
+  folder?: FileSystemDirectoryHandle; // Chrome/Edge: the folder the photos came from (a link, not the photos)
 };
 
 const DB_NAME = 'unphased-selects';
@@ -92,6 +94,18 @@ export async function saveBatch(batch: Batch): Promise<void> {
   const db = await openDb();
   try {
     await put(db, BATCHES, batch);
+  } finally {
+    db.close();
+  }
+}
+
+/** Remembers the folder a batch's photos are in, so they can be reloaded from it next time. */
+export async function rememberFolder(batchId: string, folder: FileSystemDirectoryHandle): Promise<void> {
+  const db = await openDb();
+  try {
+    const all = await getAll<Batch>(db, BATCHES);
+    const batch = all.find((b) => b.id === batchId);
+    if (batch) await put(db, BATCHES, { ...batch, folder });
   } finally {
     db.close();
   }

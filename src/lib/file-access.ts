@@ -2,6 +2,11 @@
 // like Safari, use a normal file input instead. Either way the app gets File objects,
 // which are kept in memory only (see originals.ts).
 
+type PermissionHandle = FileSystemHandle & {
+  queryPermission?: (d: { mode: 'read' }) => Promise<PermissionState>;
+  requestPermission?: (d: { mode: 'read' }) => Promise<PermissionState>;
+};
+
 type PickerWindow = Window & {
   showOpenFilePicker?: (options?: object) => Promise<FileSystemFileHandle[]>;
   showDirectoryPicker?: (options?: object) => Promise<FileSystemDirectoryHandle>;
@@ -24,12 +29,20 @@ export function pickPhotoFiles(): Promise<FileSystemFileHandle[]> {
 }
 
 /** JPEG and PNG files directly inside the chosen folder (not subfolders), sorted by name. */
-export async function pickPhotoFolder(): Promise<{ name: string; handles: FileSystemFileHandle[] }> {
+export async function pickPhotoFolder(): Promise<{ dir: FileSystemDirectoryHandle; name: string; handles: FileSystemFileHandle[] }> {
   const dir = await w.showDirectoryPicker!({ id: 'photos', mode: 'read' });
-  return { name: dir.name, handles: await photosInFolder(dir) };
+  return { dir, name: dir.name, handles: await photosInFolder(dir) };
 }
 
-async function photosInFolder(dir: FileSystemDirectoryHandle): Promise<FileSystemFileHandle[]> {
+/** Asks for permission to read a remembered folder again (shows Chrome's prompt if needed). */
+export async function canReadFolder(dir: FileSystemDirectoryHandle): Promise<boolean> {
+  const h = dir as PermissionHandle;
+  if (!h.queryPermission || !h.requestPermission) return false;
+  if ((await h.queryPermission({ mode: 'read' })) === 'granted') return true;
+  return (await h.requestPermission({ mode: 'read' })) === 'granted';
+}
+
+export async function photosInFolder(dir: FileSystemDirectoryHandle): Promise<FileSystemFileHandle[]> {
   const handles: FileSystemFileHandle[] = [];
   const entries = (dir as unknown as { values(): AsyncIterable<FileSystemHandle> }).values();
   for await (const entry of entries) {
@@ -48,24 +61,24 @@ type DropItem = DataTransferItem & { getAsFileSystemHandle?: () => Promise<FileS
  */
 export function handlesFromDrop(
   dt: DataTransfer,
-): Promise<{ folderName?: string; handles: FileSystemFileHandle[] }> | null {
+): Promise<{ folder?: FileSystemDirectoryHandle; folderName?: string; handles: FileSystemFileHandle[] }> | null {
   const items = Array.from(dt.items).filter((i) => i.kind === 'file') as DropItem[];
   if (items.length === 0 || !items.every((i) => typeof i.getAsFileSystemHandle === 'function')) return null;
   const pending = items.map((i) => i.getAsFileSystemHandle!()); // started synchronously, during the event
 
   return (async () => {
     const handles: FileSystemFileHandle[] = [];
-    let folderName: string | undefined;
+    let folder: FileSystemDirectoryHandle | undefined;
     for (const h of await Promise.all(pending)) {
       if (!h) continue;
       if (h.kind === 'directory') {
-        folderName ??= h.name;
+        folder ??= h as FileSystemDirectoryHandle;
         handles.push(...(await photosInFolder(h as FileSystemDirectoryHandle)));
       } else {
         handles.push(h as FileSystemFileHandle); // non-photos are skipped (and counted) when adding
       }
     }
-    return { folderName, handles };
+    return { folder, folderName: folder?.name, handles };
   })();
 }
 

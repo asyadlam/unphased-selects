@@ -32,20 +32,21 @@ export function getOriginal(batch: Batch, photoId: string): File {
   throw new OriginalNotLoadedError(photo?.name ?? 'this photo');
 }
 
-/** Matches picked files back to a batch's photos by file name. Returns how many matched. */
-export function reloadOriginals(batch: Batch, files: File[]): { matched: number; missing: string[] } {
+/**
+ * Matches files back to a batch's photos by file name and keeps every match in memory.
+ * Photos without a match keep their place in the batch; they are only reported as missing.
+ */
+export function reloadOriginals(batch: Batch, files: File[]): { loaded: number; missing: string[] } {
   const byName = new Map<string, File[]>();
   for (const f of files) byName.set(f.name, [...(byName.get(f.name) ?? []), f]);
-  let matched = 0;
-  const missing: string[] = [];
   for (const p of batch.photos) {
     const file = byName.get(p.name)?.shift(); // same name twice in a batch: matched in order
-    if (file) {
-      originals.set(p.id, file);
-      matched++;
-    } else if (!originals.has(p.id)) {
-      missing.push(p.name);
-    }
+    if (file) originals.set(p.id, file);
   }
-  return { matched, missing };
+  const missing = batch.photos.filter((p) => !originals.has(p.id)).map((p) => p.name);
+  return { loaded: batch.photos.length - missing.length, missing };
+}
+
+export function isLoaded(photoId: string): boolean {
+  return originals.has(photoId);
 }

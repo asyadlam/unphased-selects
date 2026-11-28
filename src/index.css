@@ -162,3 +162,12 @@ label.dropzone { cursor: pointer; }
 .reload { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 14px; }
 .reload p { flex: 1 1 280px; }
 .small-button { padding: 7px 16px; font-size: 0.9rem; cursor: pointer; }
+.thumb-wrap { position: relative; }
+.thumb-wrap.not-loaded .thumb { opacity: 0.35; }
+.thumb-badge {
+  position: absolute; left: 8px; bottom: 8px;
+  font-size: 0.75rem; padding: 3px 8px; border-radius: 999px;
+  background: var(--bg); color: var(--text); border: 1px solid var(--line);
+}
+.link-button { background: none; border: 0; padding: 0; color: var(--muted); font: inherit; text-decoration: underline; cursor: pointer; }
+.link-button:disabled { opacity: 0.4; cursor: default; }

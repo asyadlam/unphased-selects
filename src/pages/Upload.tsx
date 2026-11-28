@@ -25,6 +25,7 @@ export default function Upload() {
   const [error, setError] = useState('');
 
   const runRef = useRef(0); // bumping this cancels an in-progress add
+  const folderRef = useRef<FileSystemDirectoryHandle | undefined>(undefined); // folder the photos came from
   const urlsRef = useRef<string[]>([]);
 
   function clearItems() {
@@ -49,8 +50,9 @@ export default function Upload() {
     };
   }, []);
 
-  async function addPhotos(sources: Source[]) {
+  async function addPhotos(sources: Source[], folder?: FileSystemDirectoryHandle) {
     clearItems();
+    folderRef.current = folder;
     setSkipped(0);
     setError('');
     const run = runRef.current;
@@ -89,20 +91,23 @@ export default function Upload() {
     e.preventDefault();
     setDragging(false);
     const files = Array.from(e.dataTransfer.files); // read now; the browser clears it after the event
+    const droppedCount = e.dataTransfer.items.length;
     const linked = handlesFromDrop(e.dataTransfer); // also reads dropped folders, where the browser allows it
     if (!linked) {
       addPhotos(files.map((file) => ({ file }))); // otherwise copy, like the file picker fallback
       return;
     }
     linked
-      .then(({ folderName, handles }) => {
+      .then(({ folder, folderName, handles }) => {
         if (handles.length === 0) {
           if (files.some((f) => ACCEPTED_TYPES.includes(f.type))) addPhotos(files.map((file) => ({ file })));
           else setError('No JPEG or PNG photos found in what you dropped.');
           return;
         }
         if (folderName && !name.trim()) setName(folderName);
-        addPhotos(handles.map((handle) => ({ handle })));
+        // Remember the folder only when exactly one folder (and nothing else) was dropped.
+        const onlyFolder = folder && droppedCount === 1 ? folder : undefined;
+        addPhotos(handles.map((handle) => ({ handle })), onlyFolder);
       })
       .catch((err) => setError(`Couldn't read what you dropped. (${err instanceof Error ? err.message : err})`));
   }
@@ -135,7 +140,7 @@ export default function Upload() {
         return;
       }
       if (!name.trim()) setName(folder.name);
-      addPhotos(folder.handles.map((handle) => ({ handle })));
+      addPhotos(folder.handles.map((handle) => ({ handle })), folder.dir);
     } catch (e) {
       if (!isPickerCancel(e)) setError(`Couldn't open that folder. (${e instanceof Error ? e.message : e})`);
     }
@@ -151,6 +156,7 @@ export default function Upload() {
         name: name.trim() || `Batch ${date}`,
         createdAt: new Date(`${date}T12:00:00`).toISOString(),
         count: items.length,
+        folder: folderRef.current,
         photos: items.map((it) => ({ id: it.id, name: it.file.name, type: it.file.type, preview: it.preview })),
       });
       items.forEach((it) => rememberOriginal(it.id, it.file));
