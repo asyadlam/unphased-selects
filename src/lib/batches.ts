@@ -8,6 +8,18 @@ import { makePreview } from './preview';
 
 export type Decision = 'keep' | 'pass';
 
+/** Clear failures OpenAI can flag on a photo. */
+export type Flag = 'blurry' | 'eyes_closed' | 'too_dark' | 'too_bright';
+export const FLAG_LABELS: Record<Flag, string> = {
+  blurry: 'Blurry',
+  eyes_closed: 'Eyes closed',
+  too_dark: 'Too dark',
+  too_bright: 'Too bright',
+};
+
+/** The chosen frame of a stack, with a one-line reason. */
+export type Pick = { photoId: string; reason: string };
+
 export type Photo = {
   id: string;
   name: string; // file name, used to match the original again in a later session
@@ -16,6 +28,8 @@ export type Photo = {
   decision?: Decision; // sorting result, set during Review
   size?: number; // original file size in bytes (used to put the biggest photo first in a stack)
   takenAt?: string; // when the camera took it, from the photo's EXIF data, if it has one
+  flags?: Flag[]; // clear failures found by OpenAI
+  notFailure?: boolean; // you moved it out of the "probably not" pile (its flags stay visible)
 };
 
 export type Batch = {
@@ -26,7 +40,13 @@ export type Batch = {
   photos: Photo[];
   folder?: FileSystemDirectoryHandle; // Chrome/Edge: the folder the photos came from (a link, not the photos)
   stacks?: string[][]; // photo ids grouped into stacks by OpenAI, biggest photo first in each
+  picks?: (Pick | null)[]; // one per stack, same order as stacks; null if no pick could be chosen
 };
+
+/** Photos in the "probably not" pile: flagged, and not moved out by you. Nothing is ever deleted. */
+export function isProbablyNot(p: Photo): boolean {
+  return (p.flags?.length ?? 0) > 0 && !p.notFailure;
+}
 
 const DB_NAME = 'unphased-selects';
 const BATCHES = 'batches';

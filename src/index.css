@@ -186,3 +186,16 @@ label.dropzone { cursor: pointer; }
 .stack-photos { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
 @media (min-width: 900px) { .stack-photos { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } }
 .stack-lead { grid-column: span 2; grid-row: span 2; }
+
+/* Review: picks, flags and the "probably not" pile */
+.tile { margin: 0; display: grid; gap: 6px; align-content: start; }
+.tile-photo { position: relative; }
+.tile-labels { position: absolute; left: 6px; bottom: 6px; right: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
+.tile-label {
+  font-size: 0.7rem; line-height: 1; padding: 4px 7px; border-radius: 999px;
+  background: var(--bg); color: var(--text); border: 1px solid var(--line);
+}
+.tile-label.pick { background: var(--text); color: var(--bg); border-color: var(--text); }
+.tile figcaption { color: var(--text); line-height: 1.35; }
+.tile .link-button { justify-self: start; }
+.probably-not { border-top: 1px solid var(--line); padding-top: 20px; }

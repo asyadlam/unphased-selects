@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { isStorageFull, listBatches, saveBatch, type Batch } from '../lib/batches';
+import { FLAG_LABELS, isProbablyNot, isStorageFull, listBatches, saveBatch, type Batch, type Photo } from '../lib/batches';
 import { loadedCount } from '../lib/originals';
 import { groupBatch } from '../lib/grouping';
 
@@ -49,6 +49,14 @@ export default function Review() {
     }
   }
 
+  // Moving a photo out of (or back into) the "probably not" pile. Its flags stay; nothing is deleted.
+  async function setNotFailure(photoId: string, notFailure: boolean) {
+    if (!batch) return;
+    const next = { ...batch, photos: batch.photos.map((p) => (p.id === photoId ? { ...p, notFailure } : p)) };
+    replaceBatch(next);
+    await save(next);
+  }
+
   async function onGroup() {
     if (!batch) return;
     setBusy(true);
@@ -85,12 +93,13 @@ export default function Review() {
   const allLoaded = loadedCount(batch) === batch.photos.length;
   const byId = new Map(batch.photos.map((p) => [p.id, p]));
   const stacks = (batch.stacks ?? []).map((s) => s.filter((id) => byId.has(id))).filter((s) => s.length > 0);
+  const probablyNot = batch.stacks ? stacks.flat().map((id) => byId.get(id)!).filter(isProbablyNot) : [];
 
   return (
     <section>
       <header className="page-head">
         <h1>Review</h1>
-        <p className="muted">Stacks of similar photos, biggest photo first.</p>
+        <p className="muted">Stacks of similar photos, each led by its pick.</p>
       </header>
 
       {batches.length > 1 && (
@@ -119,7 +128,7 @@ export default function Review() {
           <>
             <p className="muted small">
               Grouping sends resized copies (about 1024px) of this batch's photos to OpenAI, only to sort them into
-              stacks. Your original files are not sent.
+              stacks, flag clear failures and choose a pick for each stack. Your original files are not sent.
             </p>
             <div className="actions inline">
               {unsaved && (
@@ -147,25 +156,56 @@ export default function Review() {
           <p className="muted small note">
             {stacks.length} {stacks.length === 1 ? 'stack' : 'stacks'} from {batch.photos.length} photos
           </p>
-          {stacks.map((stack, i) => (
-            <article key={stack[0]} className="stack">
-              <h2 className="small muted">
-                Stack {i + 1} · {stack.length} {stack.length === 1 ? 'photo' : 'photos'}
-              </h2>
+          {stacks.map((stack, i) => {
+            const pick = batch.picks?.[(batch.stacks ?? []).findIndex((s) => s[0] === stack[0])] ?? null;
+            const pickId = pick && stack.includes(pick.photoId) ? pick.photoId : null;
+            // The pick leads the stack; the rest stay biggest first.
+            const shown = pickId ? [pickId, ...stack.filter((id) => id !== pickId)] : stack;
+            return (
+              <article key={stack[0]} className="stack">
+                <h2 className="small muted">
+                  Stack {i + 1} · {stack.length} {stack.length === 1 ? 'photo' : 'photos'}
+                </h2>
+                <div className="stack-photos">
+                  {shown.map((id, j) => (
+                    <Tile
+                      key={id}
+                      photo={byId.get(id)!}
+                      src={urls.get(id)}
+                      lead={j === 0}
+                      isPick={id === pickId}
+                      reason={id === pickId ? pick!.reason : undefined}
+                      action={
+                        byId.get(id)!.notFailure && (byId.get(id)!.flags?.length ?? 0) > 0
+                          ? { label: 'Back to probably not', run: () => setNotFailure(id, false) }
+                          : undefined
+                      }
+                    />
+                  ))}
+                </div>
+                {!pickId && batch.picks && <p className="muted small note">No pick was chosen for this stack.</p>}
+              </article>
+            );
+          })}
+          {probablyNot.length > 0 && (
+            <article className="stack probably-not">
+              <h2 className="small muted">Probably not · {probablyNot.length} {probablyNot.length === 1 ? 'photo' : 'photos'}</h2>
+              <p className="muted small note">
+                Photos with a clear problem. They also stay in their stacks above, and nothing is deleted. If one is fine,
+                press Not a problem to move it out of this pile.
+              </p>
               <div className="stack-photos">
-                {stack.map((id, j) => {
-                  const photo = byId.get(id)!;
-                  const src = urls.get(id);
-                  const cls = `thumb${j === 0 ? ' stack-lead' : ''}`;
-                  return src ? (
-                    <img key={id} src={src} alt={photo.name} className={cls} loading="lazy" decoding="async" />
-                  ) : (
-                    <div key={id} className={cls} aria-label={`${photo.name} (no preview)`} />
-                  );
-                })}
+                {probablyNot.map((p) => (
+                  <Tile
+                    key={p.id}
+                    photo={p}
+                    src={urls.get(p.id)}
+                    action={{ label: 'Not a problem', run: () => setNotFailure(p.id, true) }}
+                  />
+                ))}
               </div>
             </article>
-          ))}
+          )}
         </>
       ) : (
         <div className="empty">
@@ -173,5 +213,43 @@ export default function Review() {
         </div>
       )}
     </section>
+  );
+}
+
+type TileProps = {
+  photo: Photo;
+  src?: string;
+  lead?: boolean;
+  isPick?: boolean;
+  reason?: string;
+  action?: { label: string; run: () => void };
+};
+
+/** One photo (its preview), with small plain labels for the pick and any flags. */
+function Tile({ photo, src, lead, isPick, reason, action }: TileProps) {
+  const labels = [...(isPick ? ['Pick'] : []), ...(photo.flags ?? []).map((f) => FLAG_LABELS[f])];
+  return (
+    <figure className={`tile${lead ? ' stack-lead' : ''}${isPick ? ' is-pick' : ''}`}>
+      <div className="tile-photo">
+        {src ? (
+          <img src={src} alt={photo.name} className="thumb" loading="lazy" decoding="async" />
+        ) : (
+          <div className="thumb" aria-label={`${photo.name} (no preview)`} />
+        )}
+        {labels.length > 0 && (
+          <div className="tile-labels">
+            {labels.map((l) => (
+              <span key={l} className={`tile-label${l === 'Pick' ? ' pick' : ''}`}>{l}</span>
+            ))}
+          </div>
+        )}
+      </div>
+      {reason && <figcaption className="small">{reason}</figcaption>}
+      {action && (
+        <button className="link-button small" type="button" onClick={action.run}>
+          {action.label}
+        </button>
+      )}
+    </figure>
   );
 }
