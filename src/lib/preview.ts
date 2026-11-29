@@ -1,6 +1,6 @@
-// Makes a small JPEG preview (longest side <= maxSide) from a photo file.
+// Makes a resized JPEG copy (longest side <= maxSide) of a photo: previews, and the copies sent for grouping.
 // The original file is never modified.
-export async function makePreview(file: Blob, maxSide = 600): Promise<Blob> {
+export async function makePreview(file: Blob, maxSide = 600, quality = 0.82): Promise<Blob> {
   const bitmap = await createImageBitmap(file);
   const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
   const w = Math.max(1, Math.round(bitmap.width * scale));
@@ -17,6 +17,6 @@ export async function makePreview(file: Blob, maxSide = 600): Promise<Blob> {
   bitmap.close();
 
   return new Promise((resolve, reject) =>
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Preview failed'))), 'image/jpeg', 0.82),
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Preview failed'))), 'image/jpeg', quality),
   );
 }

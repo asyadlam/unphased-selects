@@ -245,6 +245,10 @@ export default function Upload() {
         </>
       )}
 
+      <p className="muted small note">
+        Photos are sent to OpenAI only to be sorted. When you group a batch on the Review screen, resized copies go to
+        OpenAI to find similar shots. Nothing is sent when you upload, and your original files are never sent.
+      </p>
       {skipped > 0 && <p className="muted small note">Skipped {skipped} file{skipped === 1 ? ' that wasn’t' : 's that weren’t'} JPEG or PNG.</p>}
       {failed > 0 && <p className="muted small note">Couldn't read {failed} file{failed === 1 ? '' : 's'}.</p>}
       {error && <p className="note">{error}</p>}

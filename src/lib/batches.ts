@@ -2,7 +2,7 @@
 //
 // What is saved: the batch (name, date, photo count, and in Chrome/Edge a link to its folder),
 // and for each photo its file name,
-// a small JPEG preview (max 600px) and its sorting result. Original files are never saved;
+// a small JPEG preview (max 600px) and its sorting results, plus the batch's stacks. Original files are never saved;
 // they are kept in memory for the current session only (see originals.ts).
 import { makePreview } from './preview';
 
@@ -14,6 +14,8 @@ export type Photo = {
   type: string;
   preview?: Blob; // missing only if an older photo couldn't be converted
   decision?: Decision; // sorting result, set during Review
+  size?: number; // original file size in bytes (used to put the biggest photo first in a stack)
+  takenAt?: string; // when the camera took it, from the photo's EXIF data, if it has one
 };
 
 export type Batch = {
@@ -23,6 +25,7 @@ export type Batch = {
   count: number;
   photos: Photo[];
   folder?: FileSystemDirectoryHandle; // Chrome/Edge: the folder the photos came from (a link, not the photos)
+  stacks?: string[][]; // photo ids grouped into stacks by OpenAI, biggest photo first in each
 };
 
 const DB_NAME = 'unphased-selects';

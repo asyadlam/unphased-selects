@@ -171,3 +171,18 @@ label.dropzone { cursor: pointer; }
 }
 .link-button { background: none; border: 0; padding: 0; color: var(--muted); font: inherit; text-decoration: underline; cursor: pointer; }
 .link-button:disabled { opacity: 0.4; cursor: default; }
+
+/* Review: stacks */
+.batch-picker { max-width: 420px; margin-bottom: 16px; }
+.field select {
+  font: inherit; color: var(--text); background: var(--surface);
+  border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
+}
+.group-panel { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-bottom: 8px; }
+.group-panel p { flex: 1 1 320px; }
+.group-panel a { color: inherit; }
+.stack { margin: 24px 0 32px; }
+.stack h2 { font-weight: 500; margin: 0 0 10px; }
+.stack-photos { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+@media (min-width: 900px) { .stack-photos { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } }
+.stack-lead { grid-column: span 2; grid-row: span 2; }
