@@ -7,7 +7,10 @@
   The API key is read from the OPENAI_API_KEY environment variable on the server and never reaches the app.
   Nothing is stored or logged here: not the key, not the photos. (Errors log only an HTTP status.)
 
-  Body (JSON):  { mode?: 'group' | 'pick', photos: [{ name, takenAt?, image: 'data:image/jpeg;base64,...' }] }  (1–25)
+  Body (JSON):  { v: 3, mode?: 'group' | 'pick', photos: [{ name, takenAt?, image: 'data:image/jpeg;base64,...' }],
+                  others?: [{ name, flags }] }  (1–25 photos; `others` = the stack's flagged frames, pick mode only)
+                An app version other than v3 gets { error: 'app_outdated' }, so an old copy of the app never gets
+                a partial answer it can't show.
   Reply, group: { stacks: number[][], flags: Flag[][] }  — positions in `photos` (0-based); flags per position
   Reply, pick:  { pick: number, reason: string, tied: number[] }
   or            { error: <code> }
@@ -28,11 +31,14 @@ const MAX_NAME_CHARS = 200;
 const PROVIDER_TIMEOUT_MS = 55_000;
 
 const INSTRUCTIONS = `You help a photographer sort a shoot. You get a numbered set of photos.
-Group them into stacks:
+Group them into stacks by scene only:
 - Near duplicates go together: bursts and repeated frames of the same moment with small changes in pose, expression, framing or focus.
 - Photos of the same scene go together: the same subject in the same setting from a similar viewpoint.
 - A different subject, setting or clearly different composition is a different stack, even if it was taken seconds later.
+- Never group photos because they share a problem. Dark, bright or blurry photos of different scenes are different stacks.
+- A photo with a problem still belongs with its scene: a blurry or dark frame of a scene goes in that scene's stack.
 The time each photo was taken is only a hint. What you see in the images decides.
+For each stack, name the scene in a few words (what is in it), then list its photos.
 A photo that matches no other photo is a stack of one.
 Every photo number must appear in exactly one stack.
 
@@ -41,9 +47,11 @@ Also flag clear failures, photo by photo:
 - "eyes_closed": only when a person's face is clearly visible and their eyes are closed, as in a blink. Never for photos without a visible face.
 - "too_dark": clearly underexposed, so detail in the subject is lost.
 - "too_bright": clearly overexposed, so detail in the subject is lost.
+- "blank": a completely black, white or empty frame with no subject.
 Flag only clear failures. When unsure, don't flag. List only photos that have at least one flag.
 
-Reply with JSON only: {"stacks": [[1, 2, 3], [4], ...], "flags": [{"photo": 2, "flags": ["blurry"]}]} using the photo numbers.`;
+Reply with JSON only, using the photo numbers:
+{"stacks": [{"scene": "bride and groom at the window", "photos": [1, 2, 3]}, {"scene": "...", "photos": [4]}], "flags": [{"photo": 2, "flags": ["blurry"]}]}`;
 
 const PICK_INSTRUCTIONS = `You choose the best frame in a stack of similar photos for a photographer.
 Decide in this order:
@@ -51,14 +59,22 @@ Decide in this order:
 2. The sharpest frame, judged on the main subject.
 3. The best exposure.
 4. The cleanest subject placement and framing.
-Give a one-line reason, at most 20 words, in plain photographer words, saying what makes the pick better,
-for example: "Sharpest of the burst, eyes open, horizon level."
-If the pick and another frame are genuinely tied and you can't see a real difference, say so, for example:
-"Tied with IMG_2042.jpg: no visible difference, either works." and list that photo in tied_with.
-Never invent a difference. Refer to other photos by their file names, not their numbers.
+Give a one-line reason, at most 25 words, in plain photographer words. The reason must be specific to this pick and
+this stack: say what is actually true of the pick compared with the other frames, naming them by file name or as
+"the others" when that is accurate, for example: "Sharpest of the three; IMG_2041.jpg and IMG_2043.jpg are soft on the face."
+Rules for the reason:
+- Only say what you can see in these photos. Never claim something that isn't true of the pick.
+- Don't mention eyes or expressions unless a person's face is visible.
+- No stock phrases that could fit any stack.
+- If the pick and another frame are genuinely tied and you can't see a real difference, say so, for example:
+  "Tied with IMG_2042.jpg: same sharpness and light, either works." and list that photo in tied_with. Never invent a difference.
+The stack may also have frames you are not shown because they were already ruled out; they are listed with their
+problems, and you may mention them (for example "the other two are blurred").
+Refer to other photos by their file names, not their numbers.
 Reply with JSON only: {"pick": 3, "reason": "...", "tied_with": []}`;
 
-const FLAGS = ['blurry', 'eyes_closed', 'too_dark', 'too_bright'] as const;
+const FLAGS = ['blank', 'blurry', 'eyes_closed', 'too_dark', 'too_bright'] as const;
+const API_VERSION = 3;
 
 const GROUP_FORMAT = {
   type: 'json_schema',
@@ -68,7 +84,15 @@ const GROUP_FORMAT = {
     schema: {
       type: 'object',
       properties: {
-        stacks: { type: 'array', items: { type: 'array', items: { type: 'integer' } } },
+        stacks: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: { scene: { type: 'string' }, photos: { type: 'array', items: { type: 'integer' } } },
+            required: ['scene', 'photos'],
+            additionalProperties: false,
+          },
+        },
         flags: {
           type: 'array',
           items: {
@@ -115,6 +139,16 @@ function reply(body: unknown, status = 200): Response {
   });
 }
 
+function readOthers(body: unknown): { name: string; flags: string[] }[] {
+  const list = (body as { others?: unknown } | null)?.others;
+  if (!Array.isArray(list)) return [];
+  return list.slice(0, 50).flatMap((o) => {
+    const { name, flags } = (o ?? {}) as Record<string, unknown>;
+    if (typeof name !== 'string' || name.length > MAX_NAME_CHARS || !Array.isArray(flags)) return [];
+    return [{ name, flags: flags.filter((f): f is string => (FLAGS as readonly unknown[]).includes(f)) }];
+  });
+}
+
 function readPhotos(body: unknown): InPhoto[] | null {
   const photos = (body as { photos?: unknown })?.photos;
   if (!Array.isArray(photos) || photos.length === 0 || photos.length > MAX_PHOTOS) return null;
@@ -146,14 +180,25 @@ export async function POST(request: Request): Promise<Response> {
   } catch {
     photos = null;
   }
+  if ((body as { v?: unknown } | null)?.v !== API_VERSION) return reply({ error: 'app_outdated' }, 409);
   if (!photos) return reply({ error: 'bad_request' }, 400);
   const mode = (body as { mode?: unknown } | null)?.mode === 'pick' ? 'pick' : 'group';
+  const others = readOthers(body);
 
   const detail = env.OPENAI_IMAGE_DETAIL === 'high' ? 'high' : 'low';
   const list = photos
     .map((p, i) => `Photo ${i + 1}: ${p.name}${p.takenAt ? `, taken ${p.takenAt}` : ''}`)
     .join('\n');
-  const content: unknown[] = [{ type: 'text', text: `${photos.length} photos:\n${list}` }];
+  const ruledOut = others.length
+    ? `\n\nAlso in this stack, not shown because they were already ruled out:\n${others
+        .map((o) => `${o.name}: ${o.flags.map((f) => f.replace('_', ' ')).join(', ')}`)
+        .join('\n')}`
+    : '';
+  const intro =
+    mode === 'pick'
+      ? `A stack of ${photos.length + others.length} frames. Choose among these ${photos.length}:\n${list}${ruledOut}`
+      : `${photos.length} photos:\n${list}`;
+  const content: unknown[] = [{ type: 'text', text: intro }];
   photos.forEach((p, i) => {
     content.push({ type: 'text', text: `Photo ${i + 1}` });
     content.push({ type: 'image_url', image_url: { url: p.image, detail } });
@@ -166,7 +211,7 @@ export async function POST(request: Request): Promise<Response> {
       headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({
         model: env.OPENAI_MODEL || 'gpt-4o-mini',
-        temperature: 0,
+        temperature: mode === 'pick' ? 0.4 : 0, // a little variety keeps reasons from becoming one stock sentence
         response_format: mode === 'pick' ? PICK_FORMAT : GROUP_FORMAT,
         messages: [
           { role: 'system', content: mode === 'pick' ? PICK_INSTRUCTIONS : INSTRUCTIONS },
@@ -200,7 +245,10 @@ export async function POST(request: Request): Promise<Response> {
 
     if (!Array.isArray(parsed.stacks)) throw new Error('no stacks');
     // Photo numbers (1-based) back to positions (0-based). The app checks that every photo appears once.
-    const stacks = parsed.stacks.map((s) => (Array.isArray(s) ? s.map(position).filter((i) => i >= 0) : []));
+    const stacks = parsed.stacks.map((s) => {
+      const nums = (s as { photos?: unknown })?.photos;
+      return Array.isArray(nums) ? nums.map(position).filter((i) => i >= 0) : [];
+    });
     const flags: string[][] = photos.map(() => []);
     for (const f of Array.isArray(parsed.flags) ? parsed.flags : []) {
       const i = position((f as { photo?: unknown })?.photo);

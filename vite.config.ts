@@ -6,7 +6,7 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt', // a new version waits for 'Update now' (see Layout), so old code never keeps running unnoticed
       includeAssets: ['icon.svg', 'apple-touch-icon.png'],
       manifest: {
         name: 'Unphased Selects',

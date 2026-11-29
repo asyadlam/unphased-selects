@@ -199,3 +199,12 @@ label.dropzone { cursor: pointer; }
 .tile figcaption { color: var(--text); line-height: 1.35; }
 .tile .link-button { justify-self: start; }
 .probably-not { border-top: 1px solid var(--line); padding-top: 20px; }
+
+/* New version available */
+.update-bar {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 20;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 16px;
+  padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+  background: var(--surface); border-bottom: 1px solid var(--line);
+}
+.update-bar p { margin: 0; max-width: 560px; }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { FLAG_LABELS, isProbablyNot, isStorageFull, listBatches, saveBatch, type Batch, type Photo } from '../lib/batches';
+import { FLAG_LABELS, isFlagged, isProbablyNot, isStorageFull, listBatches, saveBatch, type Batch, type Photo } from '../lib/batches';
 import { loadedCount } from '../lib/originals';
 import { groupBatch } from '../lib/grouping';
 
@@ -158,7 +158,10 @@ export default function Review() {
           </p>
           {stacks.map((stack, i) => {
             const pick = batch.picks?.[(batch.stacks ?? []).findIndex((s) => s[0] === stack[0])] ?? null;
-            const pickId = pick && stack.includes(pick.photoId) ? pick.photoId : null;
+            // A flagged photo is never shown as a pick, even from older saved results.
+            const real = pick && pick !== 'no_clean' && stack.includes(pick.photoId) && !isFlagged(byId.get(pick.photoId)!) ? pick : null;
+            const pickId = real?.photoId ?? null;
+            const noClean = pick === 'no_clean' || (batch.picks && !real && stack.every((id) => isFlagged(byId.get(id)!)));
             // The pick leads the stack; the rest stay biggest first.
             const shown = pickId ? [pickId, ...stack.filter((id) => id !== pickId)] : stack;
             return (
@@ -174,16 +177,25 @@ export default function Review() {
                       src={urls.get(id)}
                       lead={j === 0}
                       isPick={id === pickId}
-                      reason={id === pickId ? pick!.reason : undefined}
+                      reason={id === pickId ? real!.reason : undefined}
                       action={
-                        byId.get(id)!.notFailure && (byId.get(id)!.flags?.length ?? 0) > 0
+                        byId.get(id)!.notFailure && isFlagged(byId.get(id)!) && !isProbablyNot(byId.get(id)!)
                           ? { label: 'Back to probably not', run: () => setNotFailure(id, false) }
                           : undefined
                       }
                     />
                   ))}
                 </div>
-                {!pickId && batch.picks && <p className="muted small note">No pick was chosen for this stack.</p>}
+                {noClean ? (
+                  <p className="muted small note">No clean frame in this stack.</p>
+                ) : (
+                  !pickId &&
+                  batch.picks && (
+                    <p className="muted small note">
+                      No pick yet: OpenAI didn't answer for this stack. Press Group again to try once more.
+                    </p>
+                  )
+                )}
               </article>
             );
           })}
@@ -192,7 +204,7 @@ export default function Review() {
               <h2 className="small muted">Probably not · {probablyNot.length} {probablyNot.length === 1 ? 'photo' : 'photos'}</h2>
               <p className="muted small note">
                 Photos with a clear problem. They also stay in their stacks above, and nothing is deleted. If one is fine,
-                press Not a problem to move it out of this pile.
+                press Not a problem to move it out of this pile. Blank frames always stay here.
               </p>
               <div className="stack-photos">
                 {probablyNot.map((p) => (
@@ -200,7 +212,9 @@ export default function Review() {
                     key={p.id}
                     photo={p}
                     src={urls.get(p.id)}
-                    action={{ label: 'Not a problem', run: () => setNotFailure(p.id, true) }}
+                    action={
+                      p.flags?.includes('blank') ? undefined : { label: 'Not a problem', run: () => setNotFailure(p.id, true) }
+                    }
                   />
                 ))}
               </div>

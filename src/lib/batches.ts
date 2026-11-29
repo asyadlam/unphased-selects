@@ -9,16 +9,19 @@ import { makePreview } from './preview';
 export type Decision = 'keep' | 'pass';
 
 /** Clear failures OpenAI can flag on a photo. */
-export type Flag = 'blurry' | 'eyes_closed' | 'too_dark' | 'too_bright';
+export type Flag = 'blank' | 'blurry' | 'eyes_closed' | 'too_dark' | 'too_bright';
 export const FLAG_LABELS: Record<Flag, string> = {
+  blank: 'Blank frame',
   blurry: 'Blurry',
   eyes_closed: 'Eyes closed',
   too_dark: 'Too dark',
   too_bright: 'Too bright',
 };
 
-/** The chosen frame of a stack, with a one-line reason. */
+/** The chosen frame of a stack, with a one-line reason. Only an unflagged photo can be a pick. */
 export type Pick = { photoId: string; reason: string };
+/** What a stack gets: a pick, 'no_clean' when every frame is flagged, or null when OpenAI didn't answer. */
+export type StackPick = Pick | 'no_clean' | null;
 
 export type Photo = {
   id: string;
@@ -40,12 +43,18 @@ export type Batch = {
   photos: Photo[];
   folder?: FileSystemDirectoryHandle; // Chrome/Edge: the folder the photos came from (a link, not the photos)
   stacks?: string[][]; // photo ids grouped into stacks by OpenAI, biggest photo first in each
-  picks?: (Pick | null)[]; // one per stack, same order as stacks; null if no pick could be chosen
+  picks?: StackPick[]; // one per stack, same order as stacks
 };
 
-/** Photos in the "probably not" pile: flagged, and not moved out by you. Nothing is ever deleted. */
+/** Photos in the "probably not" pile: flagged, and not moved out by you. Blank frames always are. Nothing is deleted. */
 export function isProbablyNot(p: Photo): boolean {
+  if (p.flags?.includes('blank')) return true;
   return (p.flags?.length ?? 0) > 0 && !p.notFailure;
+}
+
+/** Any flag at all, whatever you chose for the pile. A flagged photo is never a pick. */
+export function isFlagged(p: Photo): boolean {
+  return (p.flags?.length ?? 0) > 0;
 }
 
 const DB_NAME = 'unphased-selects';
