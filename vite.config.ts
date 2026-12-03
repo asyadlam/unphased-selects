@@ -2,7 +2,16 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
+// The dev and preview servers stay on this computer only (localhost), never on the network.
+// A --host flag on the command line would override the settings below, so it is refused outright.
+const argv = (globalThis as unknown as { process: { argv: string[] } }).process.argv;
+if (argv.some((a) => a === '--host' || a.startsWith('--host='))) {
+  throw new Error('Unphased Selects keeps its dev server on localhost only. Run it without --host.');
+}
+
 export default defineConfig({
+  server: { host: 'localhost' },
+  preview: { host: 'localhost' },
   plugins: [
     react(),
     VitePWA({
